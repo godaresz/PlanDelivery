@@ -255,6 +255,10 @@ WMS exports against the DataSlide re-schedule list. Owner: Suwarot. Reply to the
    legend rows / chips / tiles stagger in, chart bars grow, the line draws and points pop; big numbers count up (`countUp`).
    On the silent 1-min refresh, numbers with `data-k` (and nav badges) that changed glow briefly (`flashChanges`:
    amber = up, blue = down). All motion is off with prefers-reduced-motion.
+   **Excel on every page** (2/12/2026, user): overview `Overview_*.xlsx` (sheet กราฟ with the native hourly chart from the
+   Plan computation, สรุป WH = donut numbers, สถานะรถ = the status-bar groups per WH, Window เลยกำหนด, รถที่ยังไม่ออก),
+   Window `WindowSummary_*.xlsx`, trucks `Trucks_*.xlsx` (สรุปตามกะ, รายการรถ = `tripXRow`, Pallet บนรถ), data page
+   `DataStatus_*.xlsx` (loaded data sets, archive days, upload history when signed in); each has a sheet "เงื่อนไข" (filter).
    Data page: upload history (last 100, all devices, auto + failed) and a download-volume panel (compressed size per
    payload, MB per viewer per upload / day at the auto-update interval vs the ~10 GB/month free quota).
    **Other features**: data cards show file time (`meta.fileAt` = file.lastModified) + upload time ·

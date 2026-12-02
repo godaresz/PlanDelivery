@@ -1444,6 +1444,24 @@ function renderPlanDock(list, scope, byGroup, hourLbl, dayLbl, now) {
   }).join('');
   $('#planDock').innerHTML = html || '<p class="hint">ไม่มีงานในช่วงเวลานี้</p>';
 }
+// one truck as an Excel row (Plan "จัดรถแล้ว", truck page, overview); extra columns go after Due จบ
+function tripStatusTh(t) {
+  return t.left ? (t.late ? 'ออกแล้ว · ช้า' : 'ออกแล้ว · ตรงเวลา') : t.loading ? `มีทะเบียนรถแล้ว ${t.plate || ''}`.trim()
+    : isEsc(t) ? `เลย Due เกิน ${escMin()} นาที` : t.od ? 'เลย Due ยังไม่ออก' : t.soon ? 'ใกล้ถึง Due' : 'ยังไม่ถึง Due';
+}
+function tripXRow(t, extra = {}) {
+  const f = (d) => (d ? fmtShowFull(d) : '');
+  return {
+    WH: t.whOwn, 'Shipping No.': t.sn, 'วันที่กะ': t.info ? dmy(t.info.date) : '', 'กะ': t.info ? (t.info.shift === 'N' ? 'ดึก (N)' : 'เช้า (D)') : '',
+    Trip: t.info ? t.info.no : '', 'ทะเบียนรถ': [...t.trucks].join(', ') || t.plate || '',
+    Dock: [...t.docks].sort().join(', '), 'Window Name': [...t.wins].sort().join(', '), Pallet: t.p.size, Rack: t.r.size, 'กล่อง': t.box,
+    'Due เริ่ม': f(t.dueStart), 'Due จบ': f(t.dueEnd), ...extra,
+    'ออกจริง': t.left ? f(t.dep) : '', 'เวลาออกจาก': t.left ? (t.src === 'ILMS' ? (t.ilms && t.ilms.ds === 'D' ? 'ILMS (Delivery Date)' : 'ILMS') : t.src) : '',
+    'เทียบ Due เริ่ม (นาที)': t.left && t.lateMin !== null ? t.lateMin : '', 'สถานะ': tripStatusTh(t),
+    'เลย Due (นาที)': !t.left && t.od ? t.odMin : '', 'ของทั้ง 2 WH': [...t.wh].some((w) => w !== t.whOwn) ? [...t.wh].sort().join(' + ') : '',
+    'เหตุผล': reasonTxt(t.sn),
+  };
+}
 function exportPlan() {
   const x = S.planExport;
   if (!x || !x.list.length) { toast('ไม่มีข้อมูลให้ Export', true); return; }
@@ -1472,17 +1490,8 @@ function exportPlan() {
   const assigned = [...hourOf.keys()].map((sn) => x.trips.get(sn)).filter(Boolean)
     .sort((a, b) => (a.dueStart || 0) - (b.dueStart || 0) || a.sn.localeCompare(b.sn));
   const f = (d) => (d ? fmtShowFull(d) : '');
-  const statusTh = (t) => (t.left ? (t.late ? 'ออกแล้ว · ช้า' : 'ออกแล้ว · ตรงเวลา') : t.loading ? `มีทะเบียนรถแล้ว ${t.plate}`
-    : t.od ? 'เลย Due ยังไม่ออก' : t.soon ? 'ใกล้ถึง Due' : 'ยังไม่ถึง Due');
-  const full = assigned.map((t) => ({
-    WH: t.whOwn, 'Shipping No.': t.sn, 'วันที่กะ': t.info ? `${pad(t.info.date.getDate())}/${pad(t.info.date.getMonth() + 1)}/${t.info.date.getFullYear()}` : '', 'กะ': t.info ? (t.info.shift === 'N' ? 'ดึก (N)' : 'เช้า (D)') : '',
-    Trip: t.info ? t.info.no : '', 'ทะเบียนรถ': [...t.trucks].join(', ') || t.plate || '', Dock: [...t.docks].sort().join(', '),
-    'Window Name': [...t.wins].sort().join(', '), Pallet: t.p.size, Rack: t.r.size, 'กล่อง': t.box,
-    'Due เริ่ม': f(t.dueStart), 'Due จบ': f(t.dueEnd), 'ชั่วโมงในกราฟ (Due เริ่ม)': lbl.get(hourOf.get(t.sn)) || '',
-    'ออกจริง': t.left ? f(t.dep) : '', 'เวลาออกจาก': t.left ? (t.src === 'ILMS' ? (t.ilms && t.ilms.ds === 'D' ? 'ILMS (Delivery Date)' : 'ILMS') : t.src) : '',
-    'เทียบ Due เริ่ม (นาที)': t.left && t.lateMin !== null ? t.lateMin : '', 'สถานะ': statusTh(t),
-    'เลย Due (นาที)': !t.left && t.od ? t.odMin : '', 'เหตุผล': reasonTxt(t.sn),
-  }));
+  const statusTh = tripStatusTh;
+  const full = assigned.map((t) => tripXRow(t, { 'ชั่วโมงในกราฟ (Due เริ่ม)': lbl.get(hourOf.get(t.sn)) || '' }));
   // time map: pallets + racks of each truck by the hour of their due (distinct pallets; columns = the chart's hours)
   const cols = x.list.map((h) => h.key);
   const units = new Map(assigned.map((t) => [t.sn, new Map()]));
@@ -1511,13 +1520,9 @@ function exportPlan() {
   for (const k of cols) tsum[lbl.get(k)] = assigned.filter((t) => hourOf.get(t.sn) === k).length || '';
   if (tmap.length) tmap.push({}, { ...tsum, 'Due เริ่ม': 'รถจัดแล้ว (คัน, ตาม Due เริ่ม)' });
   // sheet "กราฟ": the chart's series (all warehouses in view) — a native Excel chart is drawn from it (addExcelChart)
-  const sumW = (h, fn) => x.scope.reduce((a, w) => a + fn(h.wh[w]), 0);
-  const graph = x.list.map((h) => { const c = x.cum.get(h.key);
-    return { 'ช่วงเวลา': lbl.get(h.key), 'รถตาม Plan': sumW(h, (c2) => c2.n), 'จัดรถแล้ว (Shipping No.)': sumW(h, (c2) => c2.sn.size),
-      'ออกแล้ว': sumW(h, (c2) => c2.left.size), 'สะสม Plan': c.n, 'สะสม ออกแล้ว': c.left }; });
+  const graph = planGraph(x);
   const wb = XLSX.utils.book_new();
-  const gs = XLSX.utils.json_to_sheet(graph); gs['!cols'] = [{ wch: 20 }, { wch: 12 }, { wch: 22 }, { wch: 10 }, { wch: 11 }, { wch: 13 }];
-  XLSX.utils.book_append_sheet(wb, gs, 'กราฟ');
+  appendGraphSheet(wb, graph);
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Plan รายชั่วโมง');
   if (full.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(full), 'จัดรถแล้ว (ข้อมูลเต็ม)');
   if (tmap.length) {
@@ -1530,8 +1535,22 @@ function exportPlan() {
   const title = `Plan รถรายชั่วโมง · ${x.scope.join(' + ')}`;
   addExcelChart(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }), { rows: graph.length, title,
     heat: tmap.length ? { sheet: wb.SheetNames.indexOf('Time map จัดรถแล้ว') + 1, firstCol: 4, lastCol: 4 + cols.length, rows: assigned.length } : null })
-    .then((blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); })
+    .then((blob) => downloadBlob(blob, name))
     .catch((e) => { toast('ใส่กราฟใน Excel ไม่สำเร็จ — ดาวน์โหลดแบบไม่มีกราฟแทน (' + e.message + ')', true); XLSX.writeFile(wb, name); });
+}
+function downloadBlob(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+// the Plan chart's series (all warehouses in view), one row per hour — sheet "กราฟ" (first sheet, for addExcelChart)
+function planGraph(x) {
+  const sumW = (h, fn) => x.scope.reduce((a, w) => a + fn(h.wh[w]), 0);
+  return x.list.map((h) => { const c = x.cum.get(h.key);
+    return { 'ช่วงเวลา': `${x.dayLbl(h)} ${x.hourLbl(h)}`, 'รถตาม Plan': sumW(h, (c2) => c2.n), 'จัดรถแล้ว (Shipping No.)': sumW(h, (c2) => c2.sn.size),
+      'ออกแล้ว': sumW(h, (c2) => c2.left.size), 'สะสม Plan': c.n, 'สะสม ออกแล้ว': c.left }; });
+}
+function appendGraphSheet(wb, graph) {
+  const gs = XLSX.utils.json_to_sheet(graph); gs['!cols'] = [{ wch: 20 }, { wch: 12 }, { wch: 22 }, { wch: 10 }, { wch: 11 }, { wch: 13 }];
+  XLSX.utils.book_append_sheet(wb, gs, 'กราฟ');
 }
 
 // Native Excel chart (SheetJS writes no charts): open the xlsx with JSZip and add a drawing + a combo chart on sheet 1
@@ -1637,6 +1656,155 @@ function exportEst() {
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(x), 'Est');
   XLSX.writeFile(wb, `EstTruck_${stamp()}.xlsx`);
+}
+// ---------- Excel export of the overview / window / truck / data pages (2/12/2026, user: every page to Excel) ----------
+// sheet "เงื่อนไข": what the export shows (filter of the moment), so a file read later explains itself
+function filterSheet(title) {
+  const f = (d) => (d ? fmtShowFull(d) : '-');
+  const rows = [['รายงาน', title], ['ส่งออกเมื่อ', fmtShowFull(new Date())], ['คลังสินค้า', S.wh === 'ALL' ? 'WH1 + WH4' : S.wh]];
+  if (S.mode === 'sn') rows.push(['โหมด', 'วันที่ส่ง (Shipping No.)'], ['วันที่ส่ง', S.snDate || '-'], ['กะ', S.snShift === 'ALL' ? 'ทั้งวัน' : S.snShift]);
+  else {
+    const endIn = fromInput($('#fEnd').value);
+    rows.push(['โหมด', 'ตาม Due'], ['ตั้งแต่', f(S.view && S.view.start)], ['ถึง', f(endIn)], ['รวมงานค้างก่อนช่วง', S.view && S.view.backlog ? 'ใช่' : 'ไม่']);
+  }
+  if (S.search.trim()) rows.push(['ค้นหา', S.search.trim()]);
+  const ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = [{ wch: 20 }, { wch: 40 }];
+  return ws;
+}
+function sheetCols(ws, widths) { ws['!cols'] = widths.map((w) => ({ wch: w })); return ws; }
+function addSheet(wb, data, name, widths, empty = { 'ข้อมูล': 'ไม่มีข้อมูลในช่วงเวลานี้' }) {
+  const ws = XLSX.utils.json_to_sheet(data.length ? data : [empty]);
+  if (widths) sheetCols(ws, widths);
+  XLSX.utils.book_append_sheet(wb, ws, name);
+}
+function viewData() {
+  const all = currentRows();
+  const scope = S.wh === 'ALL' ? WHS : [S.wh];
+  const rows = scope.flatMap((wh) => all[wh]);
+  return { all, scope, rows, trips: tripsInView(scope, rows) };
+}
+const tripTotalRow = (label, list) => { const t = tripTotals(list);
+  return { ...label, 'ใช้รถ (คัน)': t.used, 'ออกแล้ว': t.left, 'ออกตรงเวลา': t.left - t.late, 'ออกช้า': t.late, 'เหลือ (ยังไม่ออก)': t.remain,
+    'เลย Due ยังไม่ออก': t.od, [`เลย Due เกิน ${escMin()} นาที`]: list.filter(isEsc).length, 'ใกล้ถึง Due': t.soon, 'มีทะเบียนรถแล้ว': t.loading,
+    'มีเวลา ILMS': list.filter((x) => x.src === 'ILMS').length }; };
+function windowXRows(rows, trips) {
+  const tset = new Set(trips.map((x) => x.sn));
+  return byWindow(rows).map((x) => ({
+    WH: x.w.startsWith('4') ? 'WH4' : x.w.startsWith('1') ? 'WH1' : '', 'Window Name': x.w, Dock: [...x.docks].sort().join(', '),
+    Supplier: [...x.sups].sort().join(', '), 'เลยกำหนด Pallet': x.od.p.size, 'เลยกำหนด Rack': x.od.r.size,
+    'รอส่ง Pallet': x.pe.p.size, 'รอส่ง Rack': x.pe.r.size, 'ยิงแล้ว ยังไม่ขึ้นรถ': x.scan.size,
+    'ส่งแล้ว Pallet': x.dn.p.size, 'ส่งแล้ว Rack': x.dn.r.size, 'รถ (คัน)': [...x.trips].filter((t) => tset.has(t)).length,
+    'กล่องค้าง': x.boxOpen, 'Due เร็วสุด (ยังไม่ส่ง)': x.minOpen ? fmtShowFull(x.minOpen) : '', 'Due ช้าสุด (ยังไม่ส่ง)': x.maxOpen ? fmtShowFull(x.maxOpen) : '',
+  }));
+}
+const WIN_W = [5, 12, 12, 30, 9, 9, 9, 9, 10, 9, 9, 9, 10, 17, 17];
+const TRIP_W = [5, 16, 11, 8, 5, 12, 12, 26, 7, 6, 7, 17, 17, 17, 17, 10, 18, 10, 10, 30];
+// overview: donut numbers per WH, the truck status bar, the hourly chart (native Excel chart), top overdue Windows, trucks not left
+function exportOverview() {
+  const { all, scope, rows, trips } = viewData();
+  const wb = XLSX.utils.book_new();
+  const sum = [];
+  for (const wh of scope) {
+    const k = kpiCalc(all[wh]), t = tripTotals(tripsInView([wh], all[wh]));
+    const tot = (x) => x.p.size + x.r.size, od = tot(k.od), pe = tot(k.pe), dn = tot(k.dn), T = od + pe + dn;
+    const line = (lbl, x, extra = {}) => ({ WH: wh, 'สถานะ': lbl, 'รวม (Pallet + Rack)': tot(x), Pallet: x.p.size, Rack: x.r.size, 'กล่อง': x.b === undefined ? '' : x.b, ...extra });
+    sum.push(line('เลยกำหนด ยังไม่ส่ง', k.od), line('รอส่ง', k.pe, { 'หมายเหตุ': k.so.size ? `ใกล้ถึง Due ${k.so.size}` : '' }),
+      line('ส่งแล้ว', k.dn, { 'หมายเหตุ': k.dn.late ? `ส่งช้า ${k.dn.late} แถว` : '' }),
+      line('ยิงแล้ว ยังไม่ขึ้นรถ', k.sc, { 'หมายเหตุ': `อยู่ในเลยกำหนด ${k.sc.od.size}` }),
+      line('มีทะเบียนรถแล้ว (รอเวลา ILMS)', k.wt, { 'หมายเหตุ': `อยู่ในเลยกำหนด ${k.wt.od.size}` }),
+      { WH: wh, 'สถานะ': '% ส่งแล้ว', 'รวม (Pallet + Rack)': T ? Math.round((dn / T) * 1000) / 10 : 0, Pallet: '', Rack: '', 'กล่อง': '', 'หมายเหตุ': `${dn} / ${T}` },
+      { WH: wh, 'สถานะ': 'รถ: ใช้ / ออกแล้ว / เหลือ', 'รวม (Pallet + Rack)': t.used, Pallet: t.left, Rack: t.remain, 'กล่อง': '',
+        'หมายเหตุ': `เลย Due ${t.od} · ออกช้า ${t.late} (คอลัมน์ Pallet = ออกแล้ว, Rack = เหลือ)` }, {});
+  }
+  // truck status groups: same split as the overview bar (each truck in exactly one group)
+  const G = [['ออกแล้ว · ตรงเวลา', 'ONTIME'], ['ออกแล้ว · ช้า', 'LATE'], ['มีทะเบียนรถแล้ว', 'LOADX'], [`ใกล้ถึง Due ≤ ${SOON_MIN} นาที`, 'SOONX'],
+    ['ยังไม่ถึง Due', 'NOTDUE'], ['เลย Due ยังไม่ออก', 'ODX'], [`เลย Due เกิน ${escMin()} นาที`, 'ESC']];
+  const grp = G.map(([l, f]) => { const o = { 'สถานะรถ': l };
+    for (const wh of scope) o[`${wh} (คัน)`] = trips.filter((x) => x.whOwn === wh && truckFilter[f](x)).length;
+    if (scope.length > 1) o['รวม (คัน)'] = trips.filter(truckFilter[f]).length;
+    return o; });
+  const totRow = { 'สถานะรถ': 'รวม' };
+  for (const wh of scope) totRow[`${wh} (คัน)`] = trips.filter((x) => x.whOwn === wh).length;
+  if (scope.length > 1) totRow['รวม (คัน)'] = trips.length;
+  grp.push(totRow);
+  const wins = windowXRows(rows, trips).filter((x) => x['เลยกำหนด Pallet'] + x['เลยกำหนด Rack'] > 0)
+    .sort((a, b) => (b['เลยกำหนด Pallet'] + b['เลยกำหนด Rack']) - (a['เลยกำหนด Pallet'] + a['เลยกำหนด Rack']));
+  const open = trips.filter((x) => !x.left).sort((a, b) => (a.dueStart || 0) - (b.dueStart || 0)).map((t) => tripXRow(t));
+  const x = S.planExport, graph = x && x.list.length ? planGraph(x) : [];
+  if (graph.length) appendGraphSheet(wb, graph); // first sheet: addExcelChart draws on sheet 1
+  addSheet(wb, sum, 'สรุป WH', [5, 28, 18, 8, 8, 9, 40]);
+  addSheet(wb, grp, 'สถานะรถ', [24, 10, 10, 10]);
+  addSheet(wb, wins, 'Window เลยกำหนด', WIN_W, { 'ข้อมูล': 'ไม่มี Window ที่เลยกำหนด' });
+  addSheet(wb, open, 'รถที่ยังไม่ออก', TRIP_W, { 'ข้อมูล': 'ไม่มีรถค้าง' });
+  XLSX.utils.book_append_sheet(wb, filterSheet('ภาพรวม (Dashboard)'), 'เงื่อนไข');
+  const name = `Overview_${stamp()}.xlsx`;
+  if (!graph.length) { XLSX.writeFile(wb, name); return; }
+  addExcelChart(XLSX.write(wb, { type: 'array', bookType: 'xlsx' }), { rows: graph.length, title: `รถรายชั่วโมง · ${x.scope.join(' + ')}` })
+    .then((blob) => downloadBlob(blob, name))
+    .catch((e) => { toast('ใส่กราฟใน Excel ไม่สำเร็จ — ดาวน์โหลดแบบไม่มีกราฟแทน (' + e.message + ')', true); XLSX.writeFile(wb, name); });
+}
+function exportWindow() {
+  const { rows, trips } = viewData();
+  const data = windowXRows(rows, trips);
+  if (data.length) {
+    const t = { WH: '', 'Window Name': 'รวม', Dock: '', Supplier: '' };
+    for (const k of Object.keys(data[0]).slice(4, 13)) t[k] = data.reduce((a, r) => a + r[k], 0);
+    t['รถ (คัน)'] = trips.length; // a truck can serve several Windows: the total is the trucks of the view (as the page footer)
+    data.push({}, t);
+  }
+  const wb = XLSX.utils.book_new();
+  addSheet(wb, data, 'สรุป Window', WIN_W);
+  XLSX.utils.book_append_sheet(wb, filterSheet('สรุปตาม Window Name'), 'เงื่อนไข');
+  XLSX.writeFile(wb, `WindowSummary_${stamp()}.xlsx`);
+}
+function exportTrucks() {
+  const { trips } = viewData();
+  const grp = new Map();
+  for (const x of trips) {
+    const key = x.info ? `${x.info.date.getTime()}|${x.info.shift}|${x.whOwn}` : `~|?|${x.whOwn}`;
+    if (!grp.has(key)) grp.set(key, { info: x.info, wh: x.whOwn, list: [] });
+    grp.get(key).list.push(x);
+  }
+  const sum = [...grp.values()].map((g) => tripTotalRow({ 'วันที่': g.info ? dmy(g.info.date) : '-', 'กะ': g.info ? SHIFT_TH[g.info.shift] : 'อ่านเลขไม่ได้', WH: g.wh }, g.list));
+  if (sum.length) sum.push({}, tripTotalRow({ 'วันที่': 'รวม', 'กะ': '', WH: '' }, trips));
+  const list = trips.slice().sort((a, b) => (a.dueStart || 0) - (b.dueStart || 0) || a.sn.localeCompare(b.sn)).map((t) => tripXRow(t));
+  const wb = XLSX.utils.book_new();
+  addSheet(wb, sum, 'สรุปตามกะ', [11, 8, 5, 10, 8, 10, 7, 14, 14, 16, 10, 14, 11]);
+  addSheet(wb, list, 'รายการรถ', TRIP_W);
+  // pallets of each truck (distinct Pallet No.) — what a truck carried, with the due used of each pallet
+  const sns = new Set(trips.map((t) => t.sn)), seen = new Set(), pal = [];
+  for (const r of WHS.flatMap((w) => (S.view && S.view.full[w]) || [])) {
+    if (!r.sn || !sns.has(r.sn)) continue;
+    const id = `${r.sn}|${r.wh}|${r.pl || r.k}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    pal.push({ 'Shipping No.': r.sn, WH: r.wh, 'Pallet No.': r.pl, Type: r.rk ? 'Rack' : 'Pallet', Dock: r.d, 'Window Name': r.w, Supplier: r.s,
+      'Part No.': r.p, 'Due ที่ใช้': fmtShowFull(r.due), 'Shipping Time': fmtShowFull(r.shipT), 'Truck License': r.tr });
+  }
+  pal.sort((a, b) => a['Shipping No.'].localeCompare(b['Shipping No.']) || String(a['Pallet No.']).localeCompare(String(b['Pallet No.'])));
+  addSheet(wb, pal, 'Pallet บนรถ', [16, 5, 14, 7, 6, 12, 22, 16, 17, 17, 14]);
+  XLSX.utils.book_append_sheet(wb, filterSheet('สรุปรถ (Shipping No.)'), 'เงื่อนไข');
+  XLSX.writeFile(wb, `Trucks_${stamp()}.xlsx`);
+}
+// data page: the loaded data sets (file, upload time, rows) and the upload history (signed-in users)
+async function exportDataPage() {
+  const when = (t) => (t ? fmtShowFull(new Date(t)) : '');
+  const items = [['DataSlide', S.data.slide.meta], ['WMS WH1', S.data.WH1.meta], ['WMS WH4', S.data.WH4.meta], ['ILMS', S.data.ilms.meta], ['สรุปรถ (Est / KPI)', S.data.truckhist.meta]];
+  const src = items.map(([l, m]) => ({ 'ข้อมูล': l, 'ไฟล์': (m && m.fileName) || '', 'เวลาไฟล์': when(m && m.fileAt), 'อัปโหลดเมื่อ': when(m && m.updatedAt),
+    'จำนวนแถว': m && m.count !== undefined ? Number(m.count) : '', 'ขนาดที่เก็บ (KB)': m && m.bytes ? Math.round(m.bytes / 1024) : '', 'สถานะ': m ? 'มีข้อมูล' : 'ยังไม่มีข้อมูล' }));
+  const ai = S.data.archIndex || {}, arch = [];
+  for (const wh of WHS) for (const d of Object.keys(ai[wh] || {}).sort()) arch.push({ WH: wh, 'วันที่ส่ง': `${d.slice(6, 8)}/${d.slice(4, 6)}/${d.slice(0, 4)}`, 'จำนวนแถว (Archive)': ai[wh][d] });
+  const wb = XLSX.utils.book_new();
+  addSheet(wb, src, 'ข้อมูลที่โหลด', [20, 40, 18, 18, 10, 14, 14]);
+  addSheet(wb, arch, 'Archive รายวัน', [5, 12, 18], { 'ข้อมูล': 'ยังไม่มี Archive' });
+  if (S.user) {
+    if (!S.log) { try { S.log = (await store.loadUploadLog()) || {}; } catch { S.log = {}; } }
+    const log = Object.entries(S.log).filter(([k]) => k.startsWith('u')).map(([, v]) => v).sort((a, b) => String(b.at).localeCompare(String(a.at)))
+      .map((r) => ({ 'เวลาอัปโหลด': when(r.at), 'ประเภท': KIND_TH[r.k] || r.k, 'ไฟล์': r.f, 'เวลาไฟล์': when(r.ft), 'โดย': r.by || '', 'อัตโนมัติ': r.auto ? 'ใช่' : '',
+        'ผล': r.ok ? 'สำเร็จ' : `ไม่สำเร็จ${r.n > 1 ? ` ×${r.n}` : ''}`, 'รายละเอียด': r.msg || '' }));
+    addSheet(wb, log, 'ประวัติการอัปโหลด', [18, 10, 40, 18, 28, 8, 12, 60], { 'ข้อมูล': 'ยังไม่มีประวัติ' });
+  }
+  XLSX.writeFile(wb, `DataStatus_${stamp()}.xlsx`);
 }
 function stamp() { const n = new Date(); return `${n.getFullYear()}${pad(n.getMonth() + 1)}${pad(n.getDate())}_${pad(n.getHours())}${pad(n.getMinutes())}`; }
 
@@ -2296,6 +2464,10 @@ function bind() {
   $('#btnPlanXlsx').addEventListener('click', exportPlan);
   $('#btnPlanPng').addEventListener('click', exportPlanPng);
   $('#btnEstXlsx').addEventListener('click', exportEst);
+  $('#btnOvXlsx').addEventListener('click', exportOverview);
+  $('#btnWinSumXlsx').addEventListener('click', exportWindow);
+  $('#btnTripXlsx').addEventListener('click', exportTrucks);
+  $('#btnDataXlsx').addEventListener('click', () => exportDataPage().catch((e) => toast('Export ไม่สำเร็จ: ' + e.message, true)));
   $('#btnAcc').addEventListener('click', () => computeAccuracy(30));
   $('#btnAutoToggle').addEventListener('click', () => (autoUp.on ? autoStop() : autoStart(true)));
   $('#btnAutoNow').addEventListener('click', () => (autoUp.on ? autoRun(true) : autoStart(true)));

@@ -100,6 +100,7 @@
 
     <!-- page: overview -->
     <div class="page" data-page="overview">
+      <div class="page-tools"><button class="btn sm" id="btnOvXlsx" title="ภาพรวมทั้งหน้า: สรุป WH, สถานะรถ, กราฟรายชั่วโมง, Window เลยกำหนด, รถที่ยังไม่ออก">⇩ Export Excel</button></div>
       <div id="ovSoon" class="soon-strip" hidden></div>
       <section id="kpis" class="kpis"></section>
       <div class="ov-trk">
@@ -130,6 +131,7 @@
         <div class="panel-h">
           <h2>สรุปตาม Window Name</h2>
           <span class="hint">คลิกแถวเพื่อดูรายละเอียดของ Window นั้น</span>
+          <button class="btn sm" id="btnWinSumXlsx">⇩ Export Excel</button>
         </div>
         <div class="table-wrap"><table id="tblWin" class="tbl"></table></div>
       </section>
@@ -140,6 +142,7 @@
       <section class="panel">
         <div class="panel-h">
           <h2>สรุปรถ (Shipping No.) <span id="tripCount" class="muted"></span></h2>
+          <button class="btn sm" id="btnTripXlsx" title="สรุปตามกะ + รายการรถทุกคัน + Pallet บนรถ">⇩ Export Excel</button>
           <span class="hint">1 Shipping No. = รถ 1 คัน · 202610144D003 = 14/10/2026 · WH4 · กะเช้า (D) / กะดึก (N) · Trip 003 · เวลาออกจริงจาก ILMS (Delivery Date)</span>
         </div>
         <div id="tripTiles" class="kpi-row trip-tiles"></div>
@@ -296,7 +299,7 @@
         </div>
       </section>
       <section class="panel admin-only" id="logPanel">
-        <div class="panel-h"><h2>ประวัติการอัปโหลด</h2><button class="btn sm ghost" id="btnLogRefresh">↻ รีเฟรช</button>
+        <div class="panel-h"><h2>ประวัติการอัปโหลด</h2><button class="btn sm ghost" id="btnLogRefresh">↻ รีเฟรช</button><button class="btn sm" id="btnDataXlsx">⇩ Export Excel</button>
           <span class="hint">100 ครั้งล่าสุดจากทุกเครื่อง รวมการอัปเดตอัตโนมัติที่ไม่สำเร็จ</span></div>
         <div class="table-wrap log-wrap"><table class="tbl mini" id="tblLog"></table></div>
       </section>

@@ -68,6 +68,7 @@ main { max-width: 1500px; margin: 0 auto; padding: 18px 20px 40px; display: flex
 .panel { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; box-shadow: var(--shadow); }
 .panel-h { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .panel-h h2 { font-size: 16px; margin: 0; }
+.page-tools { display: flex; justify-content: flex-end; margin: 0 0 10px; }
 .hint { color: var(--ink-2); font-size: 12px; }
 .muted { color: var(--ink-2); font-weight: 400; font-size: 13px; }
 
@@ -419,7 +420,7 @@ body.anim .tbl.plan td.plan-bar span { transform-origin: left; animation: growX 
 .tv-prog { flex: 1; height: 6px; border-radius: 99px; background: rgba(255,255,255,.18); overflow: hidden; }
 .tv-prog span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #2563EB, #7C3AED); transition: width 1s linear; }
 .tv-bar .btn { background: rgba(255,255,255,.1); color: #fff; border-color: rgba(255,255,255,.25); }
-body.tv #filterBar, body.tv #archBanner, body.tv .admin-only, body.tv #btnLogin, body.tv #btnPlanXlsx, body.tv #btnEstXlsx,
+body.tv #filterBar, body.tv #archBanner, body.tv .admin-only, body.tv #btnLogin, body.tv #btnPlanXlsx, body.tv #btnEstXlsx, body.tv .page-tools, body.tv #btnWinSumXlsx, body.tv #btnTripXlsx,
 body.tv .nav a[data-page="data"], body.tv .nav a[data-page="detail"] { display: none !important; }
 body.tv main { max-width: none; zoom: 1.18; padding-bottom: 70px; }
 body.tv .kpi .val { font-size: 38px; }
